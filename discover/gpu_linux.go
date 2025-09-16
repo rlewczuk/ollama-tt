@@ -47,6 +47,16 @@ var OneapiGlobs = []string{
 	"/usr/lib*/libze_intel_gpu.so*",
 }
 
+var MetaliumGlobs = []string{
+	"/usr/lib/libtt_metal.so*",
+	"/usr/lib/libtt_stl.so",
+	"/usr/lib/_ttnn.so",
+	"/usr/lib/_ttnn_cpp.so",
+}
+
+var (
+	MetaliumMgmtName = "libtt_metal.so*"
+)
 var (
 	CudartMgmtName = "libcudart.so*"
 	NvcudaMgmtName = "libcuda.so*"

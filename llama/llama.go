@@ -115,6 +115,7 @@ func NewContextParams(numCtx int, batchSize int, numSeqMax int, threads int, fla
 	params.flash_attn = C.bool(flashAttention)
 	params.type_k = kvCacheTypeFromStr(strings.ToLower(kvCacheType))
 	params.type_v = kvCacheTypeFromStr(strings.ToLower(kvCacheType))
+	params.offload_kqv = C.bool(false) // [RLE] TODO workaround for Metalium
 
 	return ContextParams{c: params}
 }

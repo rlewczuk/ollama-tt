@@ -93,6 +93,12 @@ type OneapiGPUInfo struct {
 }
 type OneapiGPUInfoList []OneapiGPUInfo
 
+type MetaliumGPUInfo struct {
+	GpuInfo
+	deviceIndex int // nolint:unused,nolintlint
+}
+type MetaliumGPUInfoList []MetaliumGPUInfo
+
 type GpuInfoList []GpuInfo
 
 type UnsupportedGPUInfo struct {

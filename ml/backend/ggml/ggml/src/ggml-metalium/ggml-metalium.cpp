@@ -19,6 +19,7 @@
 #include "ttnn/types.hpp"
 #include "umd/device/types/arch.h"
 #include <sys/types.h>
+#include <dlfcn.h>
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -97,6 +98,41 @@ struct TensorWithMetadata
     ggml_type ggtype = GGML_TYPE_COUNT;
     ggml_backend_metalium_buffer_context* bufctx = nullptr;
 };
+
+// Define function pointer type
+typedef struct ggml_type_traits_cpu* (*ggml_get_type_traits_cpu_fn)(int type);
+
+// Global function pointer
+static ggml_get_type_traits_cpu_fn g_ggml_get_type_traits_cpu = nullptr;
+
+// Initialization function to be called when library loads
+__attribute__((constructor))
+static void init_cpu_symbols() {
+    // Try to find the symbol in already loaded libraries
+    void* handle = dlopen(nullptr, RTLD_NOW | RTLD_GLOBAL);
+    if (handle) {
+        g_ggml_get_type_traits_cpu = (ggml_get_type_traits_cpu_fn)dlsym(handle, "ggml_get_type_traits_cpu");
+    }
+
+    // If not found, try to explicitly load libggml-cpu.so
+    //    if (!g_ggml_get_type_traits_cpu) {
+    //        handle = dlopen("libggml-cpu.so", RTLD_NOW | RTLD_GLOBAL);
+    //        if (handle) {
+    //            g_ggml_get_type_traits_cpu = (ggml_get_type_traits_cpu_fn)dlsym(handle, "ggml_get_type_traits_cpu");
+    //        }
+    //    }
+
+    if (!g_ggml_get_type_traits_cpu) {
+        fprintf(stderr, "Failed to resolve ggml_get_type_traits_cpu\n");
+
+    }
+}
+
+// Wrapper function to replace direct calls
+static inline struct ggml_type_traits_cpu* ggml_get_type_traits_cpu_wrapper(int type) {
+    assert(g_ggml_get_type_traits_cpu != nullptr);
+    return g_ggml_get_type_traits_cpu(type);
+}
 
 static bool ggml_tt_tensors_shape_equal(const ggml_tensor* ggtensor, const tt::tt_metal::Tensor& ttensor)
 {
@@ -350,11 +386,13 @@ static tt::tt_metal::HostBuffer data2borroweded_storage(const SrcType* src, size
         memcpy((void*)vec, src, size * sizeof(Src));
     }
     // special case for BFP16 (much faster then TTNN's implementation)
-    else if constexpr(std::is_same_v<Src, float> && std::is_same_v<Dst, bfloat16>) {
-        const auto* trait = ggml_get_type_traits_cpu(GGML_TYPE_BF16);
-        assert(trait != nullptr);
-        trait->from_float(src, vec, size);
-    }
+//    else if constexpr(std::is_same_v<Src, float> && std::is_same_v<Dst, bfloat16>) {
+//        GGML_LOG_INFO("[RLE] %s checkpoint 3.2a: before ggml_get_type_traits_cpu_wrapper \n", __func__);
+//        const auto* trait = ggml_get_type_traits_cpu_wrapper(GGML_TYPE_BF16);
+//        GGML_LOG_INFO("[RLE] %s checkpoint 3.2b: after ggml_get_type_traits_cpu_wrapper \n", __func__);
+//        assert(trait != nullptr);
+//        trait->from_float(src, vec, size);
+//    }
     else {
         for(size_t i = 0; i < size; i++) {
             dst_adaptor(vec[i], src_adaptor(src[i]));
@@ -555,7 +593,7 @@ static void tensor2ggml(const tt::tt_metal::Tensor& tensor, void* dst, ggml_type
     if (need_quantized_conversion) {
         GGML_ASSERT((ggml_is_quantized(dst_ggtype) || dst_ggtype == GGML_TYPE_F16) && "This block should only reach for quantized data types or FP16");
         GGML_ASSERT(intermid_buf.size() != 0);
-        const ggml_type_traits_cpu* trait = ggml_get_type_traits_cpu(dst_ggtype);
+        const ggml_type_traits_cpu* trait = ggml_get_type_traits_cpu_wrapper(dst_ggtype);
         GGML_ASSERT(trait->from_float != NULL);
         trait->from_float((float*)intermid, dst, shape.volume());
     }
@@ -2639,3 +2677,5 @@ GGML_BACKEND_API ggml_backend_reg_t ggml_backend_metalium_reg()
     });
     return &reg;
 }
+
+GGML_BACKEND_DL_IMPL(ggml_backend_metalium_reg)

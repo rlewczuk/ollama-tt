@@ -37,10 +37,16 @@ type oneapiHandles struct {
 	deviceCount int
 }
 
+type metaliumHandles struct {
+	metalium    *C.metalium_handle_t
+	deviceCount int
+}
+
 const (
 	cudaMinimumMemory = 457 * format.MebiByte
 	rocmMinimumMemory = 457 * format.MebiByte
 	// TODO OneAPI minimum memory
+	metaliumMinimumMemory = 457 * format.MebiByte // TODO do we really need this ?
 )
 
 var (
@@ -54,6 +60,7 @@ var (
 	nvmlLibPath   string
 	rocmGPUs      []RocmGPUInfo
 	oneapiGPUs    []OneapiGPUInfo
+	metaliumGPUs  []MetaliumGPUInfo
 
 	// If any discovered GPUs are incompatible, report why
 	unsupportedGPUs []UnsupportedGPUInfo
@@ -172,6 +179,16 @@ func initOneAPIHandles() *oneapiHandles {
 	}
 
 	return oHandles
+}
+
+func initMetaliumHandles() *metaliumHandles {
+	mHandle := &C.metalium_handle_t{}
+
+	mHandles := &metaliumHandles{
+		metalium:    mHandle,
+		deviceCount: 1,
+	}
+	return mHandles
 }
 
 func GetCPUInfo() GpuInfoList {
@@ -370,6 +387,29 @@ func GetGPUInfo() GpuInfoList {
 			}
 		}
 
+		//Add to GetGPUInfo() function
+		if envconfig.TenstorrentGPU() {
+			slog.Info("Tenstorrent GPU support enabled")
+			mHandles := initMetaliumHandles()
+			if mHandles != nil && mHandles.metalium != nil {
+				for d := range mHandles.deviceCount {
+					gpuInfo := MetaliumGPUInfo{
+						GpuInfo: GpuInfo{
+							Library: "metalium",
+						},
+						deviceIndex: d,
+					}
+					gpuInfo.MinimumMemory = 1 * 1024 * 1024
+					gpuInfo.FreeMemory = 32 * 1024 * 1024 * 1024
+					gpuInfo.TotalMemory = 32 * 1024 * 1024 * 1024
+					gpuInfo.Library = "ggml-metalium.so"
+					gpuInfo.EnvWorkarounds = []string{"TT_METAL_HOME=/usr/libexec/tt-metalium"}
+					// Bootstrap device and populate info
+					metaliumGPUs = append(metaliumGPUs, gpuInfo)
+				}
+			}
+		}
+
 		rocmGPUs, err = AMDGetGPUInfo()
 
 		// The ID field is used in context of the filtered set of GPUS
@@ -384,7 +424,7 @@ func GetGPUInfo() GpuInfoList {
 			bootstrapErrors = append(bootstrapErrors, err)
 		}
 		bootstrapped = true
-		if len(cudaGPUs) == 0 && len(rocmGPUs) == 0 && len(oneapiGPUs) == 0 {
+		if len(cudaGPUs) == 0 && len(rocmGPUs) == 0 && len(oneapiGPUs) == 0 && len(metaliumGPUs) == 0 {
 			slog.Info("no compatible GPUs were discovered")
 		}
 
@@ -498,6 +538,9 @@ func GetGPUInfo() GpuInfoList {
 		resp = append(resp, gpu.GpuInfo)
 	}
 	for _, gpu := range oneapiGPUs {
+		resp = append(resp, gpu.GpuInfo)
+	}
+	for _, gpu := range metaliumGPUs {
 		resp = append(resp, gpu.GpuInfo)
 	}
 	if len(resp) == 0 {
